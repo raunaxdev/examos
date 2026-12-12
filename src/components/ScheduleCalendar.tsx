@@ -49,8 +49,36 @@ export default function ScheduleCalendar({ schedule, subjects, topics, onSchedul
     return result;
   }, [subjects]);
 
-  const blocks = schedule.filter((block) => block.date === selectedDate).sort((a, b) => a.startTime.localeCompare(b.startTime));
-  const examDates = new Set(subjects.map((subject) => subject.examDate));
+  const internalExamDates = new Set(["2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]);
+  const externalExamDates = new Set(["2026-12-26", "2026-12-29", "2026-12-31", "2027-01-02", "2027-01-05"]);
+  const examHallTitles: Record<string, { startTime: string; endTime: string; title: string }> = {
+    "2026-12-15": { startTime: "11:00", endTime: "14:00", title: "Web Designing Internal Exam" },
+    "2026-12-16": { startTime: "11:00", endTime: "16:30", title: "Operating Systems Internal + Viva" },
+    "2026-12-17": { startTime: "11:00", endTime: "14:00", title: "Linux Server Administration Internal Exam" },
+    "2026-12-18": { startTime: "10:00", endTime: "16:30", title: "RDBMS Internal & Linux Shell Internal Exams" },
+    "2026-12-26": { startTime: "14:00", endTime: "17:00", title: "Web Designing External Exam" },
+    "2026-12-29": { startTime: "14:00", endTime: "17:00", title: "Operating Systems External Exam" },
+    "2026-12-31": { startTime: "14:00", endTime: "17:00", title: "Linux Server Administration External Exam" },
+    "2027-01-02": { startTime: "14:00", endTime: "17:00", title: "RDBMS Using MySQL External Exam" },
+    "2027-01-05": { startTime: "14:00", endTime: "17:00", title: "Linux & Shell Programming External Exam" },
+  };
+  const scheduledBlocks = schedule.filter((block) => block.date === selectedDate);
+  const examHall = examHallTitles[selectedDate];
+  const blocks = examHall && !scheduledBlocks.some((block) => block.taskTitle === examHall.title)
+    ? [...scheduledBlocks, {
+        id: `exam-hall-${selectedDate}`,
+        date: selectedDate,
+        startTime: examHall.startTime,
+        endTime: examHall.endTime,
+        blockType: "study" as const,
+        subjectId: "",
+        topicId: "",
+        taskTitle: examHall.title,
+        isCompleted: false,
+        rescheduledCount: 0,
+      }].sort((a, b) => a.startTime.localeCompare(b.startTime))
+    : scheduledBlocks.sort((a, b) => a.startTime.localeCompare(b.startTime));
+  const examDates = new Set(subjects.flatMap((subject) => [subject.examDate, subject.internalExamDate].filter((date): date is string => Boolean(date))));
 
   async function toggleComplete(block: DailySchedule) {
     const updated = { ...block, isCompleted: !block.isCompleted };
@@ -119,11 +147,14 @@ export default function ScheduleCalendar({ schedule, subjects, topics, onSchedul
         {dates.slice(0, 28).map((date) => {
           const value = new Date(`${date}T12:00:00`);
           const isExam = examDates.has(date);
+          const isInternal = internalExamDates.has(date);
+          const isExternal = externalExamDates.has(date);
           return (
             <button key={date} onClick={() => setSelectedDate(date)} className={`min-w-[68px] rounded-2xl border px-2 py-2 text-center ${selectedDate === date ? "border-violet-400/60 bg-violet-500/15" : isExam ? "border-amber-500/30 bg-amber-500/[.06]" : "border-white/[.06] bg-white/[.02]"}`}>
               <span className="block text-[10px] uppercase text-zinc-500">{value.toLocaleDateString("en-IN", { weekday: "short" })}</span>
               <span className="mt-1 block text-sm font-semibold">{value.getDate()}</span>
-              {isExam && <span className="mt-1 block text-[9px] font-bold text-amber-400">EXAM</span>}
+              {isInternal && <span className="mt-1 block text-[9px] font-bold text-amber-400">INT</span>}
+              {isExternal && <span className="mt-1 block text-[9px] font-bold text-violet-300">EXT</span>}
             </button>
           );
         })}

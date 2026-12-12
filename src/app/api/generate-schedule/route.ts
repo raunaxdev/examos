@@ -17,17 +17,38 @@ function buildFallbackSchedule(
   youtubeWindow: { startTime: string; endTime: string },
   revisionMinutes = 45,
   bufferMinutes = 30,
+  scheduleStart = "",
+  scheduleEnd = "",
 ) {
   const schedule: DailySchedule[] = [];
   const today = new Date();
   const finalExam = subjects.reduce((latest, subject) =>
     subject.examDate > latest ? subject.examDate : latest, today.toISOString().slice(0, 10));
   const orderedSubjects = [...subjects].sort((a, b) => a.examDate.localeCompare(b.examDate));
-  const cursor = new Date(`${today.toISOString().slice(0, 10)}T12:00:00`);
+  const cursor = new Date(`${scheduleStart || today.toISOString().slice(0, 10)}T12:00:00`);
+  const finalDate = scheduleEnd || finalExam;
   let topicIndex = 0;
 
-  while (cursor.toISOString().slice(0, 10) <= finalExam) {
+  while (cursor.toISOString().slice(0, 10) <= finalDate) {
     const date = cursor.toISOString().slice(0, 10);
+    const examHalls: Record<string, [string, string, string]> = {
+      "2026-12-15": ["11:00", "14:00", "Web Designing Internal Exam"],
+      "2026-12-16": ["11:00", "16:30", "Operating Systems Internal + Viva"],
+      "2026-12-17": ["11:00", "14:00", "Linux Server Administration Internal Exam"],
+      "2026-12-18": ["10:00", "16:30", "RDBMS & Linux Shell Internal Exams"],
+      "2026-12-26": ["14:00", "17:00", "Web Designing External Exam"],
+      "2026-12-29": ["14:00", "17:00", "Operating Systems External Exam"],
+      "2026-12-31": ["14:00", "17:00", "Linux Server Administration External Exam"],
+      "2027-01-02": ["14:00", "17:00", "RDBMS Using MySQL External Exam"],
+      "2027-01-05": ["14:00", "17:00", "Linux & Shell Programming External Exam"],
+    };
+    if (examHalls[date]) {
+      const [startTime, endTime, taskTitle] = examHalls[date];
+      schedule.push({
+        id: crypto.randomUUID(), date, startTime, endTime, blockType: "study",
+        subjectId: "", topicId: "", taskTitle, isCompleted: false, rescheduledCount: 0,
+      });
+    }
     schedule.push({
       id: crypto.randomUUID(), date, startTime: youtubeWindow.startTime, endTime: youtubeWindow.endTime,
       blockType: "youtube", subjectId: "", topicId: "", taskTitle: "Fixed YouTube / Content Creation", isCompleted: false, rescheduledCount: 0,
@@ -35,6 +56,12 @@ function buildFallbackSchedule(
 
     for (let hour = 7; hour < 7 + Math.max(2, dailyStudyHours); hour += 2) {
       if (hour >= Number(youtubeWindow.startTime.slice(0, 2)) && hour < Number(youtubeWindow.endTime.slice(0, 2))) continue;
+      if (examHalls[date]) {
+        const [examStart, examEnd] = examHalls[date];
+        const examStartHour = Number(examStart.slice(0, 2));
+        const examEndHour = Number(examEnd.slice(0, 2));
+        if (hour + 2 > examStartHour && hour < examEndHour) continue;
+      }
       const subject = orderedSubjects[topicIndex % Math.max(1, orderedSubjects.length)];
       const subjectTopics = topics.filter((topic) => topic.subjectId === subject?.id);
       const topic = subjectTopics[topicIndex % Math.max(1, subjectTopics.length)];
@@ -76,6 +103,8 @@ export async function POST(request: Request) {
     const routine = body.routine ?? {};
     const revisionMinutes = Number(routine.revisionMinutes ?? 45);
     const bufferMinutes = Number(routine.bufferMinutes ?? 30);
+    const scheduleStart = String(body.scheduleStart ?? "");
+    const scheduleEnd = String(body.scheduleEnd ?? "");
 
     if (!subjects.length) return NextResponse.json({ error: "Add at least one subject" }, { status: 400 });
 
@@ -90,6 +119,7 @@ Fixed YouTube window every day: ${JSON.stringify(youtubeWindow)}
 Night revision duration: ${revisionMinutes} minutes
 Buffer duration: ${bufferMinutes} minutes
 Preferred study windows: ${JSON.stringify(routine.studyWindows ?? ["Morning", "Afternoon", "Night"])}
+Schedule range: ${scheduleStart || "today"} to ${scheduleEnd || "final exam"}
 Rules:
 1. Schedule from today until the final exam date.
 2. Protect the YouTube window every day and never schedule study in it.
@@ -97,7 +127,7 @@ Rules:
 4. Include deep study, night revision, and buffer blocks.
 5. Return valid JSON only.`;
 
-    const fallbackSchedule = buildFallbackSchedule(subjects, topics, preferredDailyStudyHours, youtubeWindow, revisionMinutes, bufferMinutes);
+    const fallbackSchedule = buildFallbackSchedule(subjects, topics, preferredDailyStudyHours, youtubeWindow, revisionMinutes, bufferMinutes, scheduleStart, scheduleEnd);
     const result = await generateJson<{ schedule: DailySchedule[] }>(prompt, { schedule: fallbackSchedule });
     const schedule = Array.isArray(result.schedule) && result.schedule.length ? result.schedule : fallbackSchedule;
     await Promise.all(schedule.map((block) =>

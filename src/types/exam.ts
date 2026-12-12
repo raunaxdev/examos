@@ -3,6 +3,9 @@ export interface Subject {
   name: string;
   code: string;
   examDate: string;
+  internalExamDate?: string;
+  internalExamTime?: string;
+  examShift?: string;
   difficultyWeight: number;
   allocatedHoursTotal: number;
   readinessScore: number;
