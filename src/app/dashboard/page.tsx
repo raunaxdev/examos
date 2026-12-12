@@ -7,24 +7,12 @@ import FocusTimerBanner from "@/components/FocusTimerBanner";
 import RoutineSettingsModal, { RoutinePreferences } from "@/components/RoutineSettingsModal";
 import ScheduleCalendar from "@/components/ScheduleCalendar";
 import SubjectSyllabusDrawer from "@/components/SubjectSyllabusDrawer";
-import { addDocument, getCollection, setDocument, updateDocument } from "@/lib/firebase";
+import DailySummaryCard from "@/components/DailySummaryCard";
+import ScheduleNotepad from "@/components/ScheduleNotepad";
+import QuickSetupWizard from "@/components/QuickSetupWizard";
+import { getRevisionDueLevel } from "@/lib/spacedRepetition";
+import { addDocument, clearCollection, deleteDocument, getCollection, setDocument, updateDocument } from "@/lib/firebase";
 import type { DailySchedule, Subject, SyllabusTopic } from "@/types/exam";
-
-const presetSubjects = [
-  ["Web Designing", "BCA301", 4],
-  ["Linux Shell Programming", "BCA302", 4],
-  ["Linux Administration", "BCA303", 4],
-  ["Operating Systems", "BCA304", 5],
-  ["RDBMS", "BCA305", 5],
-] as const;
-
-const presetTopics: Record<string, string[]> = {
-  "Web Designing": ["HTML and Semantic Elements", "CSS Layouts and Flexbox", "JavaScript DOM", "Responsive Design", "Web Accessibility"],
-  "Linux Shell Programming": ["Shell Basics", "Variables and Environment", "Control Statements", "Functions and Scripts", "Text Processing"],
-  "Linux Administration": ["Linux Filesystem", "User and Group Management", "Process Management", "Package Administration", "Networking and Services"],
-  "Operating Systems": ["Process Scheduling", "Deadlocks", "Memory Management", "Virtual Memory", "File Systems"],
-  "RDBMS": ["ER Modeling", "Relational Algebra", "Normalization", "SQL Queries", "Transactions and Indexing"],
-};
 
 function dateOffset(days: number) {
   const date = new Date();
@@ -39,6 +27,9 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState(false);
   const [message, setMessage] = useState("");
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [editingSubjectId, setEditingSubjectId] = useState("");
+  const [editSubject, setEditSubject] = useState({ name: "", code: "", examDate: "", difficultyWeight: 3 });
   const [routineOpen, setRoutineOpen] = useState(false);
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const [subjectName, setSubjectName] = useState("");
@@ -83,32 +74,6 @@ export default function DashboardPage() {
       : 0;
     await updateDocument("subjects", subjectId, { readinessScore: score });
     setSubjects((rows) => rows.map((subject) => subject.id === subjectId ? { ...subject, readinessScore: score } : subject));
-  }
-
-  async function seedPresets() {
-    setWorking(true);
-    try {
-      const existingSubjects = await getCollection<Subject>("subjects");
-      const existingTopics = await getCollection<SyllabusTopic>("syllabus_topics");
-      for (const [name, code, weight] of presetSubjects) {
-        const examDateValue = dateOffset(presetSubjects.findIndex((item) => item[0] === name) * 5 + 20);
-        let subject = existingSubjects.find((row) => row.code === code);
-        if (!subject) {
-          const reference = await addDocument("subjects", { name, code, examDate: examDateValue, difficultyWeight: weight, allocatedHoursTotal: 0, readinessScore: 0 });
-          subject = { id: reference.id, name, code, examDate: examDateValue, difficultyWeight: weight, allocatedHoursTotal: 0, readinessScore: 0 };
-        }
-        for (const [index, topicName] of (presetTopics[name] ?? []).entries()) {
-          if (!existingTopics.some((topic) => topic.subjectId === subject?.id && topic.topicName === topicName)) {
-            await addDocument("syllabus_topics", { subjectId: subject.id, unitNumber: index + 1, topicName, estimatedHours: 3 + (index % 3), isImportant: index < 3, pyqFrequency: 1 + (index % 4), status: "pending" });
-          }
-        }
-      }
-      setSubjects(await getCollection<Subject>("subjects"));
-      setTopics(await getCollection<SyllabusTopic>("syllabus_topics"));
-      setMessage("BCA 3rd Sem subjects and syllabus topics seeded.");
-    } finally {
-      setWorking(false);
-    }
   }
 
   async function addSubject() {
@@ -168,6 +133,23 @@ export default function DashboardPage() {
     } finally {
       setWorking(false);
     }
+
+  }
+
+  async function resetAllData() {
+    if (!window.confirm("Reset all ExamOS data? This permanently removes subjects, topics, schedules, notes, PYQ data, scratchpad and stats.")) return;
+    setWorking(true);
+    try {
+      for (const name of ["subjects", "syllabus_topics", "daily_schedule", "pyq_analysis", "topic_notes", "scratchpad_notes", "daily_stats", "answer_evaluations", "feynman_attempts"]) {
+        await clearCollection(name);
+      }
+      setSubjects([]);
+      setTopics([]);
+      setSchedule([]);
+      setMessage("All ExamOS data reset.");
+    } finally {
+      setWorking(false);
+    }
   }
 
   const readiness = useMemo(() => subjects.map((subject) => {
@@ -179,14 +161,15 @@ export default function DashboardPage() {
   }), [subjects, topics]);
 
   return (
-    <main className="mx-auto min-h-screen max-w-[1500px] px-5 py-6 md:px-8">
+    <main className="mx-auto min-h-screen w-full max-w-[1440px] min-w-0 px-4 py-5">
       <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-bold uppercase tracking-[0.22em] text-violet-400">ExamOS v4.0</p>
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-violet-400">ExamOS v5.0</p>
           <h1 className="mt-1 text-2xl font-semibold">Command Center</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button onClick={() => void seedPresets()} disabled={working} className="rounded-xl border border-white/10 bg-white/[.03] px-3 py-2 text-sm">Seed BCA Presets</button>
+          <button onClick={() => setWizardOpen(true)} className="rounded-xl bg-violet-600 px-3 py-2 text-sm font-semibold">+ Quick Setup Wizard</button>
+          <button onClick={() => void resetAllData()} disabled={working} className="rounded-xl border border-red-500/30 px-3 py-2 text-sm text-red-300">Reset All Data</button>
           <button onClick={() => void rebalance()} disabled={working} className="flex items-center gap-2 rounded-xl border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-200">
             {working ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Auto-Fix Missed
           </button>
@@ -200,12 +183,19 @@ export default function DashboardPage() {
       </header>
 
       <FocusTimerBanner schedule={schedule} />
+      <DailySummaryCard schedule={schedule} topics={topics} targetHours={routine.dailyStudyHours} pomodoroMinutes={0} />
       {message && <div className="mb-4 rounded-xl border border-violet-500/20 bg-violet-500/10 px-4 py-3 text-sm text-violet-200">{message}</div>}
 
       <div className="grid gap-5 lg:grid-cols-[1.35fr_.65fr]">
-        {loading ? <section className="glass rounded-3xl py-24 text-center text-zinc-500">Loading ExamOS…</section> : (
-          <ScheduleCalendar schedule={schedule} subjects={subjects} onScheduleChange={setSchedule} onReadinessChange={(subjectId) => void recalculateReadiness(subjectId)} />
-        )}
+        <div className="min-w-0 space-y-5">
+          {loading ? <section className="glass rounded-3xl py-24 text-center text-zinc-500">Loading ExamOS…</section> : (
+            <ScheduleCalendar schedule={schedule} subjects={subjects} topics={topics} onScheduleChange={setSchedule} onReadinessChange={(subjectId) => void recalculateReadiness(subjectId)} />
+          )}
+          <ScheduleNotepad date={new Date().toISOString().slice(0, 10)} onConvert={(lines) => {
+            const blocks: DailySchedule[] = lines.map((line) => ({ id: crypto.randomUUID(), date: new Date().toISOString().slice(0, 10), startTime: line.startTime, endTime: line.endTime, blockType: "study", subjectId: "", topicId: "", taskTitle: line.taskTitle, isCompleted: false, rescheduledCount: 0 }));
+            void Promise.all(blocks.map((block) => setDocument("daily_schedule", block.id, block))).then(() => setSchedule((rows) => [...rows, ...blocks]));
+          }} />
+        </div>
 
         <aside className="space-y-5">
           <section className="glass rounded-3xl p-5">
@@ -214,19 +204,27 @@ export default function DashboardPage() {
               {readiness.map((subject) => {
                 const completedHours = topics.filter((topic) => topic.subjectId === subject.id && (topic.status === "completed" || topic.status === "revised")).reduce((sum, topic) => sum + topic.estimatedHours, 0);
                 const daysLeft = Math.max(0, Math.ceil((new Date(`${subject.examDate}T23:59:59`).getTime() - Date.now()) / 86400000));
+                const dueTopics = topics.filter((topic) => topic.subjectId === subject.id).filter((topic) => getRevisionDueLevel(topic) !== "none");
                 return (
-                  <button key={subject.id} onClick={() => setSelectedSubject(subject)} className="w-full rounded-2xl border border-white/[.06] p-3 text-left hover:border-violet-500/30">
-                    <div className="flex items-center justify-between gap-3">
-                      <span className="text-sm font-medium">{subject.name}</span>
-                      <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300">{daysLeft}d left</span>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between text-xs text-zinc-500">
-                      <span>{subject.examDate} · Difficulty {subject.difficultyWeight}/5</span>
-                      <strong className="text-violet-300">{subject.score}%</strong>
-                    </div>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800"><div className="h-full rounded-full bg-gradient-to-r from-violet-600 to-cyan-400" style={{ width: `${subject.score}%` }} /></div>
-                    <p className="mt-2 text-[11px] text-zinc-500">{completedHours}h completed / {subject.allocatedHoursTotal}h allocated</p>
-                  </button>
+                  <div key={subject.id} className="rounded-2xl border border-white/[.06] p-3 hover:border-violet-500/30">
+                    {editingSubjectId === subject.id ? (
+                      <div className="grid gap-2">
+                        <input value={editSubject.name} onChange={(event) => setEditSubject((row) => ({ ...row, name: event.target.value }))} className="rounded-lg border border-white/10 bg-zinc-950 px-2 py-2 text-sm" />
+                        <div className="grid grid-cols-2 gap-2"><input value={editSubject.code} onChange={(event) => setEditSubject((row) => ({ ...row, code: event.target.value }))} className="rounded-lg border border-white/10 bg-zinc-950 px-2 py-2 text-sm" /><input type="date" value={editSubject.examDate} onChange={(event) => setEditSubject((row) => ({ ...row, examDate: event.target.value }))} className="rounded-lg border border-white/10 bg-zinc-950 px-2 py-2 text-sm" /></div>
+                        <select value={editSubject.difficultyWeight} onChange={(event) => setEditSubject((row) => ({ ...row, difficultyWeight: Number(event.target.value) }))} className="rounded-lg border border-white/10 bg-zinc-950 px-2 py-2 text-sm">{[1,2,3,4,5].map((value) => <option key={value} value={value}>{value}/5</option>)}</select>
+                        <div className="flex gap-2"><button onClick={async () => { await updateDocument("subjects", subject.id, editSubject); setSubjects((rows) => rows.map((row) => row.id === subject.id ? { ...row, ...editSubject } : row)); setEditingSubjectId(""); }} className="rounded-lg bg-violet-600 px-3 py-2 text-xs font-semibold">Save</button><button onClick={() => setEditingSubjectId("")} className="rounded-lg border border-white/10 px-3 py-2 text-xs">Cancel</button></div>
+                      </div>
+                    ) : (
+                      <button onClick={() => setSelectedSubject(subject)} className="w-full text-left">
+                        <div className="flex items-center justify-between gap-3"><span className="text-sm font-medium">{subject.name}</span><span className="rounded-full bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300">{daysLeft}d left</span></div>
+                        <div className="mt-2 flex items-center justify-between text-xs text-zinc-500"><span>{subject.examDate} · Difficulty {subject.difficultyWeight}/5</span><strong className="text-violet-300">{subject.score}%</strong></div>
+                        {dueTopics.length > 0 && <p className="mt-2 rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] font-bold text-amber-300">Revision Due · {dueTopics[0].topicName}</p>}
+                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-zinc-800"><div className="h-full rounded-full bg-gradient-to-r from-violet-600 to-cyan-400" style={{ width: `${subject.score}%` }} /></div>
+                        <p className="mt-2 text-[11px] text-zinc-500">{completedHours}h completed / {subject.allocatedHoursTotal}h allocated</p>
+                      </button>
+                    )}
+                    {editingSubjectId !== subject.id && <div className="mt-2 flex gap-2"><button onClick={() => { setEditingSubjectId(subject.id); setEditSubject({ name: subject.name, code: subject.code, examDate: subject.examDate, difficultyWeight: subject.difficultyWeight }); }} className="text-xs text-zinc-400 hover:text-white">Edit</button><button onClick={async () => { if (!window.confirm(`Delete ${subject.name}?`)) return; await deleteDocument("subjects", subject.id); setSubjects((rows) => rows.filter((row) => row.id !== subject.id)); }} className="text-xs text-red-400">Delete</button><a href={`/cheat-sheet/${subject.id}`} className="ml-auto text-xs text-violet-300">Master Cheat-Sheet</a></div>}
+                  </div>
                 );
               })}
               {!readiness.length && <p className="text-sm text-zinc-500">No subjects yet.</p>}
@@ -251,6 +249,7 @@ export default function DashboardPage() {
       </div>
 
       <RoutineSettingsModal open={routineOpen} onClose={() => setRoutineOpen(false)} onSave={(preferences) => { setRoutine(preferences); setRoutineOpen(false); setMessage("Daily routine saved."); }} />
+      <QuickSetupWizard open={wizardOpen} onClose={() => setWizardOpen(false)} onComplete={() => { setWizardOpen(false); setMessage("Quick setup complete. Add or generate your first schedule."); void Promise.all([getCollection<Subject>("subjects"), getCollection<SyllabusTopic>("syllabus_topics")]).then(([subjectRows, topicRows]) => { setSubjects(subjectRows); setTopics(topicRows); }); }} />
       <SubjectSyllabusDrawer subject={selectedSubject} onClose={() => setSelectedSubject(null)} onTopicsChange={setTopics} />
     </main>
   );

@@ -57,3 +57,8 @@ export async function updateDocument(name: string, id: string, data: DocumentDat
 export async function deleteDocument(name: string, id: string) {
   await deleteDoc(doc(requireDb(), name, id));
 }
+
+export async function clearCollection(name: string) {
+  const rows = await getDocs(collection(requireDb(), name));
+  await Promise.all(rows.docs.map((item) => deleteDoc(item.ref)));
+}

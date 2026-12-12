@@ -17,6 +17,7 @@ export interface SyllabusTopic {
   isImportant: boolean;
   pyqFrequency: number;
   status: "pending" | "in_progress" | "completed" | "revised";
+  lastStudiedAt?: string;
 }
 
 export interface DailySchedule {

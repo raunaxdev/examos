@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     if (!missed.length) return NextResponse.json({ schedule, missedCount: 0 });
 
     const routine = body.routine ?? {};
-    const prompt = `You are ExamOS v4.0 missed-task rebalancer.
+    const prompt = `You are ExamOS v5.0 missed-task rebalancer.
 Return strict JSON with key "schedule". Rebalance the complete supplied schedule.
 Missed blocks: ${JSON.stringify(missed)}
 Subjects: ${JSON.stringify(subjects)}

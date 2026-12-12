@@ -58,7 +58,7 @@ export default function SubjectSyllabusDrawer({
   async function cycleStatus(topic: SyllabusTopic) {
     const statuses: SyllabusTopic["status"][] = ["pending", "in_progress", "completed", "revised"];
     const next = statuses[(statuses.indexOf(topic.status) + 1) % statuses.length];
-    await updateDocument("syllabus_topics", topic.id, { status: next });
+    await updateDocument("syllabus_topics", topic.id, { status: next, lastStudiedAt: next === "completed" || next === "revised" || next === "in_progress" ? new Date().toISOString() : topic.lastStudiedAt ?? "" });
     await refresh();
   }
 

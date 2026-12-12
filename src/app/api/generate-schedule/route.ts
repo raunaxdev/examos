@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { generateJson } from "@/lib/gemini";
 import type { DailySchedule, Subject, SyllabusTopic } from "@/types/exam";
 import { listFirestoreCollection, setFirestoreDocument } from "@/lib/firestore-rest";
+import { dueRevisionTopics } from "@/lib/spacedRepetition";
 
 function addMinutes(startTime: string, duration: number) {
   const [hours, minutes] = startTime.split(":").map(Number);
@@ -51,7 +52,7 @@ function buildFallbackSchedule(
     schedule.push({
       id: crypto.randomUUID(), date, startTime: revisionStart, endTime: addMinutes(revisionStart, revisionMinutes), blockType: "revision",
       subjectId: orderedSubjects[topicIndex % Math.max(1, orderedSubjects.length)]?.id ?? "",
-      topicId: "", taskTitle: "Night revision & recall", isCompleted: false, rescheduledCount: 0,
+      topicId: "", taskTitle: dueRevisionTopics(topics)[0]?.topicName ? `Revision Due: ${dueRevisionTopics(topics)[0].topicName}` : "Night revision & recall", isCompleted: false, rescheduledCount: 0,
     });
     const bufferStart = addMinutes(revisionStart, revisionMinutes);
     schedule.push({
@@ -78,7 +79,7 @@ export async function POST(request: Request) {
 
     if (!subjects.length) return NextResponse.json({ error: "Add at least one subject" }, { status: 400 });
 
-    const prompt = `You are ExamOS v4.0, an expert BCA exam scheduler.
+    const prompt = `You are ExamOS v5.0, an expert BCA exam scheduler.
 Generate a strict JSON object only with key "schedule". Each schedule item must match:
 {"id":"string","date":"YYYY-MM-DD","startTime":"HH:MM","endTime":"HH:MM","blockType":"study|youtube|revision|buffer","subjectId":"string","topicId":"string","taskTitle":"string","isCompleted":false,"rescheduledCount":0}
 Subjects: ${JSON.stringify(subjects)}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BellRing, ChevronDown, Plus, ShieldCheck, X } from "lucide-react";
 import type { DailySchedule } from "@/types/exam";
 import { getDocument, setDocument } from "@/lib/firebase";
@@ -25,6 +25,7 @@ export default function FocusTimerBanner({ schedule }: { schedule: DailySchedule
   const [domains, setDomains] = useState(defaultDomains);
   const [popover, setPopover] = useState(false);
   const [domainInput, setDomainInput] = useState("");
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1000);
@@ -35,6 +36,15 @@ export default function FocusTimerBanner({ schedule }: { schedule: DailySchedule
     if (!("Notification" in window)) return;
     if (Notification.permission === "default") void Notification.requestPermission();
   }, []);
+
+  useEffect(() => {
+    if (!popover) return;
+    const close = (event: MouseEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) setPopover(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [popover]);
 
   useEffect(() => {
     void getDocument<{ blockedDomains?: string[] }>("focus_state", "current").then((state) => {
@@ -69,9 +79,34 @@ export default function FocusTimerBanner({ schedule }: { schedule: DailySchedule
   }
 
   async function stopLock() {
+    const elapsed = endsAt ? Math.max(1, Math.min(duration, Math.ceil((Date.now() - (endsAt.getTime() - duration * 60000)) / 60000))) : duration;
+    await logStudyMinutes(elapsed);
     setEndsAt(null);
     await syncState(false, "", null);
   }
+
+  async function logStudyMinutes(minutesSpent: number) {
+    if (!minutesSpent) return;
+    const date = new Date().toISOString().slice(0, 10);
+    const existing = await getDocument<{ studyMinutes?: number }>("daily_stats", date).catch(() => null);
+    await setDocument("daily_stats", date, {
+      date,
+      studyMinutes: (existing?.studyMinutes ?? 0) + minutesSpent,
+      pomodoroCount: 1,
+      updatedAt: new Date().toISOString(),
+    });
+  }
+
+  useEffect(() => {
+    if (!endsAt) return;
+    const delay = Math.max(0, endsAt.getTime() - Date.now());
+    const timer = window.setTimeout(() => {
+      void logStudyMinutes(duration);
+      setEndsAt(null);
+      void setDocument("focus_state", "current", { isActiveStudyNow: false, currentTopic: "", blockStart: "", blockEnd: "", blockedDomains: domains, strictMode: true });
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [endsAt, duration, domains]);
 
   useEffect(() => {
     const handler = () => {
@@ -130,7 +165,7 @@ export default function FocusTimerBanner({ schedule }: { schedule: DailySchedule
           <button onClick={() => void startLock()} className="rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold">Start Focus Lock Now</button>
         )}
       </div>
-      <div className="relative">
+      <div ref={popoverRef} className="relative">
         <button onClick={() => setPopover((value) => !value)} className="flex items-center gap-1 rounded-xl border border-white/10 px-3 py-2 text-xs text-zinc-400">Sites <ChevronDown className="h-3 w-3" /></button>
         {popover && (
           <div className="glass absolute right-0 top-12 z-[70] w-72 rounded-2xl p-3">
@@ -140,7 +175,7 @@ export default function FocusTimerBanner({ schedule }: { schedule: DailySchedule
             </div>
             {domains.map((domain) => (
               <div key={domain} className="flex items-center justify-between rounded-lg px-2 py-1.5 text-xs text-zinc-300">
-                {domain}
+                <div className="flex items-center gap-2"><button onClick={() => void saveDomains(domains.filter((item) => item !== domain))} className="relative h-5 w-9 rounded-full bg-violet-600"><span className="absolute right-0.5 top-0.5 h-4 w-4 rounded-full bg-white" /></button>{domain}</div>
                 <button onClick={() => void saveDomains(domains.filter((item) => item !== domain))} className="text-zinc-600 hover:text-red-400"><X className="h-3.5 w-3.5" /></button>
               </div>
             ))}
