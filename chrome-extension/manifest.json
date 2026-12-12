@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "ExamOS Strict Focus Blocker",
+  "version": "3.8",
+  "description": "Persistent study focus enforcement for ExamOS.",
+  "permissions": ["storage", "alarms", "tabs"],
+  "host_permissions": ["https://firestore.googleapis.com/*", "http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["http://*/*", "https://*/*"],
+    "js": ["content.js"],
+    "run_at": "document_idle"
+  }],
+  "action": { "default_title": "ExamOS Focus", "default_popup": "popup.html" }
+}
